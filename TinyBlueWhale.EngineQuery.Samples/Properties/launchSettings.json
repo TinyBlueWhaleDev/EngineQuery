@@ -1,0 +1,12 @@
+{
+  "profiles": {
+    "TinyBlueWhale.EngineQuery.Samples": {
+      "commandName": "Project",
+      "launchBrowser": true,
+      "environmentVariables": {
+        "ASPNETCORE_ENVIRONMENT": "Development"
+      },
+      "applicationUrl": "https://localhost:58643;http://localhost:58644"
+    }
+  }
+}

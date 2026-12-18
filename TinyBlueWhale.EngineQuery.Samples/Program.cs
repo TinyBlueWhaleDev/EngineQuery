@@ -1,210 +1,119 @@
-﻿Console.WriteLine("========================================");
+﻿using Dapper;
+using HttpResults = Microsoft.AspNetCore.Http.Results;
+using TinyBlueWhale.EngineQuery.Samples.Portal;
 
-//var settings = LoadSampleSettings.Create();
-//var providers = BuildSampleProviders.Create(settings.ConnectionStrings);
+namespace TinyBlueWhale.EngineQuery.Samples
+{
+    internal static class Program
+    {
+        public static async Task<int> Main(string[] args)
+        {
+            if (args.Contains("--record-local")) return await Recordings.Record();
+            if (args.Contains("--check")) return Checks.Run();
 
-//while (true)
-//{
-//    Console.Clear();
-//    WriteHeader();
+            var builder = WebApplication.CreateBuilder(args);
+            builder.WebHost.ConfigureKestrel(o => o.Limits.MaxRequestBodySize = 8192);
+            builder.Services.AddRateLimiter(options =>
+            {
+                options.AddPolicy("compare", context =>
+                    System.Threading.RateLimiting.RateLimitPartition.GetConcurrencyLimiter("all",
+                        _ => new() { PermitLimit = 6, QueueLimit = 0 }));
+                options.RejectionStatusCode = 429;
+            });
+            var app = builder.Build();
+            app.Use(async (context, next) =>
+            {
+                context.Response.Headers.ContentSecurityPolicy = "default-src 'self'; style-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'";
+                context.Response.Headers.XContentTypeOptions = "nosniff";
+                context.Response.Headers.CacheControl = "no-store";
+                await next();
+            });
+            app.UseDefaultFiles();
+            app.UseStaticFiles();
+            app.UseRouting();
+            app.UseRateLimiter();
+            app.MapGet("/coverage", () => HttpResults.File(Path.Combine(AppContext.BaseDirectory, "EngineQuery_Playground_Coverage.md"), "text/plain; charset=utf-8"));
+            app.MapGet("/api/catalog", () => new
+            {
+                Catalog.Profiles,
+                Lessons = Catalog.All.Select(l => new
+                {
+                    l.Id,
+                    l.Title,
+                    l.Group,
+                    l.Features,
+                    l.Note,
+                    l.Profiles,
+                    l.Write,
+                    l.Ordered,
+                    l.KataMode,
+                    l.Invalid,
+                    Inputs = l.Id == "ConditionalOr" ? new[] { "Filter" } : Array.Empty<string>()
+                }),
+                Files = Sources.Files.Keys.Order(),
+                Dapper = typeof(DynamicParameters).Assembly.GetName().Version?.ToString()
+            });
+            app.MapGet("/api/source/{file}", (string file) => Sources.Files.TryGetValue(file, out var source)
+                ? HttpResults.Text(source) : HttpResults.NotFound());
 
-//    var provider = SelectProvider(providers);
+            app.MapPost("/api/compare/{id}", CompareAsync).RequireRateLimiting("compare");
+            await app.RunAsync();
+            return 0;
+        }
 
-//    if (provider is null)
-//        break;
+        private static async Task<IResult> CompareAsync(string id, Inputs inputs, bool? execute, CancellationToken token)
+        {
+            var lesson = Catalog.All.SingleOrDefault(l => l.Id == id);
+            if (lesson is null || !inputs.Valid) return HttpResults.BadRequest();
+            var supported = lesson.Profiles.Contains(inputs.Profile);
+            bool configured = !string.IsNullOrWhiteSpace(Comparison.Connection(inputs));
+            bool canRun = supported && configured && !lesson.Write && !lesson.Invalid;
+            if (execute == true && !canRun) return HttpResults.BadRequest();
 
-//    var executor = SelectExecutor();
+            var results = Comparison.Preview(lesson, inputs);
+            if (execute == true)
+            {
+                await ExecuteAsync(lesson, inputs, results, token);
+            }
+            var recorded = execute != true && Recordings.Attach(lesson, inputs, results);
+            var queries = Sources.Queries(lesson, inputs);
+            return HttpResults.Ok(new
+            {
+                canRun,
+                configured,
+                supported,
+                recorded,
+                dataset = "Playground · seed " + Sources.Seed(inputs),
+                equivalent = recorded ? true : Comparison.Equivalent(results, lesson.Ordered),
+                implementations = results.Select((result, index) =>
+                {
+                    var setup = Sources.SetupFiles(lesson, index);
+                    return new
+                    {
+                        result,
+                        query = queries[index],
+                        setup,
+                        queryLines = Sources.Lines(queries[index]),
+                        setupLines = setup.Sum(n => Sources.Lines(Sources.Files[n]))
+                    };
+                })
+            });
+        }
 
-//    if (executor is null)
-//        continue;
-
-//    var metadataStrategy = executor.Name == "EF Core"
-//        ? MetadataStrategy.EntityFramework
-//        : SelectMetadataStrategy();
-
-//    if (metadataStrategy is null)
-//        continue;
-
-//    Console.Clear();
-
-//    Console.WriteLine("========================================");
-//    Console.WriteLine($"Provider : {provider.Name}");
-//    Console.WriteLine($"Executor : {executor.Name}");
-//    Console.WriteLine($"Metadata : {BuildMetadataResolver.GetDisplayName(metadataStrategy.Value)}");
-//    Console.WriteLine("========================================");
-//    Console.WriteLine();
-
-//    await InitializeDatabaseAsync(provider);
-//    await RunSamplesAsync(provider, executor, metadataStrategy.Value);
-
-//    Console.WriteLine();
-//    Console.WriteLine("Press any key to continue...");
-//    Console.ReadKey();
-//}
-
-//static void WriteHeader()
-//{
-//    Console.WriteLine("========================================");
-//    Console.WriteLine("TinyBlueWhale.EngineQuery Samples");
-//    Console.WriteLine("========================================");
-//    Console.WriteLine();
-//}
-
-//static SampleProviderContext? SelectProvider(IReadOnlyList<SampleProviderContext> providers)
-//{
-//    while (true)
-//    {
-//        Console.WriteLine("Provider");
-//        Console.WriteLine("----------------------------------------");
-//        Console.WriteLine("1. SQL Server");
-//        Console.WriteLine("2. MySQL");
-//        Console.WriteLine("3. PostgreSQL");
-//        Console.WriteLine("0. Exit");
-//        Console.WriteLine();
-
-//        Console.Write("Select provider: ");
-
-//        var option = Console.ReadLine();
-
-//        Console.WriteLine();
-
-//        switch (option)
-//        {
-//            case "1":
-//                return providers.First(provider => provider.Kind == SampleProviderKind.SqlServer);
-
-//            case "2":
-//                return providers.First(provider => provider.Kind == SampleProviderKind.MySql);
-
-//            case "3":
-//                return providers.First(provider => provider.Kind == SampleProviderKind.PostgreSql);
-
-//            case "0":
-//                return null;
-
-//            default:
-//                Console.WriteLine("Invalid option.");
-//                Console.WriteLine();
-//                break;
-//        }
-//    }
-//}
-
-//static ISampleExecutor? SelectExecutor()
-//{
-//    while (true)
-//    {
-//        Console.WriteLine("Executor");
-//        Console.WriteLine("----------------------------------------");
-//        Console.WriteLine("1. Dapper");
-//        Console.WriteLine("2. ADO.NET");
-//        Console.WriteLine("3. EF Core");
-//        Console.WriteLine("0. Back");
-//        Console.WriteLine();
-
-//        Console.Write("Select executor: ");
-
-//        var option = Console.ReadLine();
-
-//        Console.WriteLine();
-
-//        return option switch
-//        {
-//            "1" => new DapperSampleExecutor(),
-//            "2" => new AdoNetSampleExecutor(),
-//            "3" => new EntityFrameworkSampleExecutor(),
-//            "0" => null,
-//            _ => InvalidExecutorOption()
-//        };
-//    }
-//}
-
-//static ISampleExecutor? InvalidExecutorOption()
-//{
-//    Console.WriteLine("Invalid option.");
-//    Console.WriteLine();
-
-//    return null;
-//}
-
-//static MetadataStrategy? SelectMetadataStrategy()
-//{
-//    while (true)
-//    {
-//        Console.WriteLine("Metadata");
-//        Console.WriteLine("----------------------------------------");
-//        Console.WriteLine("1. Fluent");
-//        Console.WriteLine("2. Attribute");
-//        Console.WriteLine("0. Back");
-//        Console.WriteLine();
-
-//        Console.Write("Select metadata: ");
-
-//        var option = Console.ReadLine();
-
-//        Console.WriteLine();
-
-//        return option switch
-//        {
-//            "1" => MetadataStrategy.Fluent,
-//            "2" => MetadataStrategy.Attribute,
-//            "0" => null,
-//            _ => InvalidMetadataOption()
-//        };
-//    }
-//}
-
-//static MetadataStrategy? InvalidMetadataOption()
-//{
-//    Console.WriteLine("Invalid option.");
-//    Console.WriteLine();
-
-//    return null;
-//}
-
-//static async Task InitializeDatabaseAsync(SampleProviderContext provider)
-//{
-//    Console.WriteLine("Initializing database...");
-//    Console.WriteLine();
-
-//    var initializer = BuildDatabaseInitializer.Create(provider);
-
-//    await initializer.InitializeAsync(provider);
-
-//    Console.WriteLine("Database initialized.");
-//    Console.WriteLine();
-//}
-
-//static async Task RunSamplesAsync(
-//    SampleProviderContext provider,
-//    ISampleExecutor executor,
-//    MetadataStrategy metadataStrategy)
-//{
-//    var scenarios = BuildSalesQueryScenarios.Create(metadataStrategy);
-
-//    foreach (var scenario in scenarios)
-//        await RunScenarioAsync(provider, executor, scenario);
-//}
-
-//static async Task RunScenarioAsync(
-//    SampleProviderContext provider,
-//    ISampleExecutor executor,
-//    SalesQueryScenario scenario)
-//{
-//    try
-//    {
-//        var result = await executor.ExecuteAsync(provider, scenario);
-
-//        WriteSampleResult.Write(result);
-//    }
-//    catch (Exception exception)
-//    {
-//        Console.WriteLine("ERROR");
-//        Console.WriteLine($"Provider : {provider.Name}");
-//        Console.WriteLine($"Executor : {executor.Name}");
-//        Console.WriteLine($"Metadata : {BuildMetadataResolver.GetDisplayName(scenario.MetadataStrategy)}");
-//        Console.WriteLine($"Scenario : {scenario.Name}");
-//        Console.WriteLine($"Message  : {exception.Message}");
-//        Console.WriteLine();
-//    }
-//}
+        private static async Task ExecuteAsync(Lesson lesson, Inputs inputs, ColumnResult[] results, CancellationToken token)
+        {
+            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+            deadline.CancelAfter(TimeSpan.FromSeconds(18));
+            try { await Comparison.Read(lesson, inputs, results, deadline.Token); }
+            catch (Exception ex)
+            {
+                foreach (var r in results)
+                {
+                    r.State = "Failed";
+                    r.Error = ex.GetType().Name;
+                    r.Rows.Clear();
+                }
+            }
+        }
+    }
+}
