@@ -45,3 +45,44 @@ CREATE TABLE invoice_lines
     quantity INTEGER NOT NULL,
     line_total NUMERIC(18,2) NOT NULL
 );
+
+-- Console Playground fixtures, in dependency order.
+DROP TABLE IF EXISTS order_items;
+DROP TABLE IF EXISTS orders;
+DROP TABLE IF EXISTS users;
+DROP TABLE IF EXISTS archived_users;
+DROP TABLE IF EXISTS attribute_users;
+DROP TABLE IF EXISTS system_logs;
+
+CREATE TABLE users (
+    user_id SERIAL PRIMARY KEY,
+    email VARCHAR(320) NULL,
+    is_active BOOLEAN NOT NULL DEFAULT TRUE
+);
+CREATE TABLE orders (
+    order_id SERIAL PRIMARY KEY,
+    user_id INT NOT NULL REFERENCES users(user_id),
+    total DECIMAL(18,2) NOT NULL DEFAULT 0
+);
+CREATE TABLE order_items (
+    order_item_id SERIAL PRIMARY KEY,
+    order_id INT NOT NULL REFERENCES orders(order_id),
+    quantity INT NOT NULL
+);
+CREATE TABLE archived_users (
+    archived_user_id INT PRIMARY KEY,
+    email VARCHAR(320) NOT NULL
+);
+CREATE TABLE attribute_users (
+    attribute_user_id SERIAL PRIMARY KEY,
+    email_address VARCHAR(320) NOT NULL,
+    active_flag BOOLEAN NOT NULL DEFAULT TRUE
+);
+CREATE TABLE system_logs (
+    log_id SERIAL PRIMARY KEY,
+    message_text VARCHAR(250) NOT NULL,
+    created_at TIMESTAMP NOT NULL,
+    is_active BOOLEAN NOT NULL
+);
+CREATE INDEX ix_orders_user ON orders(user_id);
+CREATE INDEX ix_items_order ON order_items(order_id);

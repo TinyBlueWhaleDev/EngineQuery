@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>EngineQuery Playground</title>
+<link rel="stylesheet" href="/site.css">
+<script src="/app.js" defer></script>
+</head>
+<body>
+<header>
+  <button id="menu" aria-label="Toggle tutorials">☰</button>
+  <div class="brand"><svg width="38" height="32" viewBox="0 0 44 36" aria-hidden="true"><path fill="#38d6c0" d="M2 10Q11 11 14 19H30Q36 19 36 13Q44 13 43 24C42 35 22 37 15 29L8 19Q2 18 2 10M8 19Q8 9 18 8Q18 17 8 19"/><circle cx="36" cy="23" r="1.8"/><path stroke="#72baff" fill="none" stroke-width="2.5" d="M26 15Q26 4 19 4M29 14Q30 5 37 6"/></svg>EngineQuery <span>Playground</span></div>
+  <span id="version"></span>
+  <button id="matrix">Compatibility</button><button id="guide">Methodology</button>
+</header>
+<div class="layout">
+<aside><div class="search"><input type="search" id="find" aria-label="Search lessons" placeholder="Search validators or lessons…"><small id="quantity"></small></div><nav></nav></aside>
+<main>
+  <div class="line"><span id="path"></span><span id="state" aria-live="polite"></span></div>
+  <h1 id="title">Loading tutorials…</h1>
+  <p id="note"></p>
+  <section class="inputs">
+    <label>Profile<select id="profile"></select></label>
+    <div id="options"></div>
+    <button id="reset">Reset</button><button id="run" disabled>▶ Run live</button>
+  </section>
+  <div class="line message"><span id="feedback"></span><span id="sequence"></span></div>
+  <div id="tabs" role="navigation" aria-label="Comparison sections"></div>
+  <div class="line" id="toolbar">
+    <div class="switch" id="view"><button class="selected">Query only</button><button>Full implementation</button></div>
+    <div class="switch" id="sqlview"><button class="selected">Raw SQL</button><button>Formatted</button></div>
+  </div>
+  <div id="cards"></div>
+  <footer>Live generation · Timings describe one request. No benchmark ranking. <a href="/coverage">Coverage report</a></footer>
+</main>
+</div>
+<dialog><div class="line"><h2></h2><button id="close">Close ×</button></div><article></article></dialog>
+</body></html>
